@@ -297,7 +297,34 @@ textarea.in { min-height: 110px; resize: vertical; }
 .chrono-btn { width: 44px; height: 40px; font-size: 15px; background: var(--surface-2); border: 1px solid var(--border); }
 .chrono-btn.running { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .ex-foot { display: flex; gap: 8px; margin-top: 10px; }
-.ex-foot .btn { flex: 1; }
+.ex-foot .btn { flex: 1; padding-left: 6px; padding-right: 6px; white-space: nowrap; }
+
+/* Drop sets: "D" instead of the number, a thin accent line on the left */
+.set-row.drop .set-num { color: var(--accent); }
+.set-row.drop { box-shadow: inset 3px 0 0 var(--accent); }
+.drop-tag {
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
+  color: var(--accent); border: 1px solid currentColor; border-radius: 6px; padding: 0 4px;
+}
+
+/* Supersets: linked cards and the link between them */
+.ex-card.ss { box-shadow: inset 3px 0 0 var(--accent); }
+.ss-link { text-align: center; font-size: 12px; font-weight: 700; color: var(--accent); margin: -4px 0; }
+
+/* Drag to reorder: hold the handle, every card folds to its title */
+.drag-handle {
+  appearance: none; border: 0; background: none; cursor: grab;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  color: var(--muted); font-size: 20px; line-height: 1; width: 28px; height: 40px; margin-left: -6px; padding: 0;
+}
+.reordering .ex-card > :not(.ex-head), .reordering .ss-link { display: none; }
+.reordering .ex-card { transition: transform .15s ease; }
+.reordering .ex-card .icon-btn { visibility: hidden; }
+.ex-card.dragging {
+  position: relative; z-index: 5; transition: none;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .35), 0 0 0 2px var(--accent);
+}
+.reordering, .reordering * { user-select: none; -webkit-user-select: none; }
 
 /* Program editor */
 .item-fields { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: end; margin-top: 10px; }

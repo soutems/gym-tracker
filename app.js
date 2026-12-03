@@ -10,7 +10,7 @@ const STORAGE_KEY = 'muscu-tracker:v1';
 const LIST_PAGE = 60;
 
 // Shown at the bottom of Settings; bump it with APP_CACHE in sw.js on every release
-const APP_VERSION = '1.14.0';
+const APP_VERSION = '1.15.0';
 
 const GROUPS = [
   ['chest', 'Chest'], ['back', 'Back'], ['shoulders', 'Shoulders'], ['biceps', 'Biceps'],
@@ -326,11 +326,12 @@ function setLong(s, mode) {
   return s.w ? `${fmtW(s.w)} kg × ${s.r ?? 0}` : `${s.r ?? 0} reps`;
 }
 
-// The fields of a set worth keeping in history (speed and incline only when entered)
+// The fields of a set worth keeping in history (speed, incline and the drop-set flag only when there)
 function keepSet(s) {
   const out = { w: s.w ?? null, r: s.r ?? null, t: s.t ?? null };
   if (s.sp != null) out.sp = s.sp;
   if (s.inc != null) out.inc = s.inc;
+  if (s.drop) out.drop = true;
   return out;
 }
 
@@ -358,9 +359,12 @@ function lastPerf(exId, before = Infinity) {
   return null;
 }
 
-// Suggested values for a set: same set last time, otherwise the previous set of this workout
+// Suggested values for a set: same set last time, otherwise the previous set of this workout.
+// A drop set added today follows the set just before it, not last time's heavy sets.
 function hintFor(e, j, last = lastPerf(e.exId)) {
-  if (last) return last.sets[j] || last.sets[last.sets.length - 1];
+  const s = e.sets[j];
+  const newDrop = s && s.drop && !(last && last.sets[j] && last.sets[j].drop);
+  if (last && !newDrop) return last.sets[j] || last.sets[last.sets.length - 1];
   for (let k = j - 1; k >= 0; k--) {
     const s = e.sets[k];
     if (s.r != null || s.t != null) return s;
@@ -563,7 +567,9 @@ function viewWorkout() {
       <button class="btn primary" data-action="finishSession">Finish</button>
     </div>
     ${tiles}
-    ${a.exercises.map((e, i) => exerciseCard(e, i, prs)).join('') || '<p class="muted center">Add a first exercise to get started.</p>'}
+    ${a.exercises.map((e, i) => exerciseCard(e, i, prs) + (inSuperset(a, i, 1)
+      ? '<div class="ss-link">⛓ Superset · no rest in between</div>' : '')).join('')
+      || '<p class="muted center">Add a first exercise to get started.</p>'}
     <button class="btn block" data-action="addToSession">+ Add exercises</button>
     <button class="btn danger-text block" data-action="cancelSession">Discard workout</button>
   </section>`;
@@ -592,8 +598,11 @@ function exerciseCard(e, i, prs) {
   }[mode] || ['kg', 'Reps'];
   const head = `<span>Set</span><span>Previous</span>${cols.map(c => `<span>${c}</span>`).join('')}<span>✓</span>`;
   const rows = e.sets.map((s, j) => setRow(e, s, i, j, mode, last, prs.has(`${i}:${j}`))).join('');
-  return `<div class="card">
+  const a = state.active;
+  const ss = inSuperset(a, i, -1) || inSuperset(a, i, 1);
+  return `<div class="card ex-card ${ss ? 'ss' : ''}" data-i="${i}">
     <div class="ex-head">
+      <button class="drag-handle" data-i="${i}" aria-label="Hold and drag to reorder">⠿</button>
       <button class="ex-title" data-action="showExercise" data-id="${esc(e.exId)}">${isFav(e.exId) ? '<span class="star-inline">★</span> ' : ''}${esc(ex.name)}</button>
       <button class="icon-btn" data-action="exMenu" data-i="${i}" aria-label="Options">⋯</button>
     </div>
@@ -603,7 +612,8 @@ function exerciseCard(e, i, prs) {
     <div class="set-grid m-${mode} set-head">${head}</div>
     ${rows}
     <div class="ex-foot">
-      <button class="btn small" data-action="addSet" data-i="${i}">+ Add set</button>
+      <button class="btn small" data-action="addSet" data-i="${i}">+ Set</button>
+      <button class="btn small" data-action="addDrop" data-i="${i}" ${e.sets.length ? '' : 'disabled'}>+ Drop set</button>
       <button class="btn small ghost" data-action="setRest" data-i="${i}">Rest ${e.rest ? fmtTime(e.rest) : 'off'}</button>
     </div>
   </div>`;
@@ -624,11 +634,12 @@ function setRow(e, s, i, j, mode, last, isPR) {
   } else if (mode === 'cardio') {
     inputs = timeIn + numIn('sp', 'decimal') + numIn('inc', 'decimal');
   } else {
-    inputs = `<input class="in" inputmode="decimal" data-field="w" ${at} value="${s.w != null ? fmtW(s.w) : ''}" placeholder="${p && p.w != null ? fmtW(p.w) : '–'}">
+    const wHint = p && p.w != null && (!s.drop || p.drop) ? fmtW(p.w) : '–';
+    inputs = `<input class="in" inputmode="decimal" data-field="w" ${at} value="${s.w != null ? fmtW(s.w) : ''}" placeholder="${wHint}">
       <input class="in" inputmode="numeric" data-field="r" ${at} value="${s.r != null ? s.r : ''}" placeholder="${p && p.r != null ? p.r : '–'}">`;
   }
-  return `<div class="set-grid m-${mode} set-row ${s.done ? 'done' : ''}">
-    <button class="set-num" data-action="setMenu" ${at} aria-label="Set ${j + 1}${isPR ? ', personal record' : ''}">${isPR ? '<span class="pr-badge" title="Personal record">🏆</span>' : j + 1}</button>
+  return `<div class="set-grid m-${mode} set-row ${s.done ? 'done' : ''} ${s.drop ? 'drop' : ''}">
+    <button class="set-num" data-action="setMenu" ${at} aria-label="${s.drop ? 'Drop set' : `Set ${j + 1}`}${isPR ? ', personal record' : ''}">${isPR ? '<span class="pr-badge" title="Personal record">🏆</span>' : s.drop ? 'D' : j + 1}</button>
     <span class="prev">${esc(prevTxt)}</span>
     ${inputs}
     <button class="check" data-action="toggleSet" ${at} aria-label="Complete set">✓</button>
@@ -1424,7 +1435,7 @@ const MODALS = {
           return `<div class="card">
             <button class="ex-title" data-action="showExercise" data-id="${esc(e.exId)}">${esc(getEx(e.exId, e.name).name)}</button>
             <div class="muted small">Best set: <b class="ink">${esc(setLong(top, mode))}</b>${topBefore ? ` · last time ${esc(setLong(topBefore, mode))}` : ''}</div>
-            <ul class="set-list">${e.sets.map((x, j) => `<li><span>${j + 1}. ${esc(setLong(x, mode))}${x.pr ? ' 🏆' : ''}</span>
+            <ul class="set-list">${e.sets.map((x, j) => `<li><span>${j + 1}. ${x.drop ? '<span class="drop-tag">drop</span> ' : ''}${esc(setLong(x, mode))}${x.pr ? ' 🏆' : ''}</span>
               <span class="muted small">${x.rest != null ? `rest ${fmtTime(x.rest)}` : ''}</span></li>`).join('')}</ul>
           </div>`;
         }).join('')}
@@ -1482,8 +1493,37 @@ function newSessionExercise(exId, nSets, rest, target) {
     name: getEx(exId).name,
     rest: rest ?? remembered ?? state.settings.defaultRest,
     target: target || '',
-    sets: Array.from({ length: n }, () => ({ w: null, r: null, t: null, done: false })),
+    // Drop sets come back where they were last time
+    sets: Array.from({ length: n }, (_, j) => {
+      const s = { w: null, r: null, t: null, done: false };
+      if (j > 0 && last && last.sets[j] && last.sets[j].drop) s.drop = true;
+      return s;
+    }),
   };
+}
+
+// Supersets: consecutive exercises sharing the same `ss` id are done back to back,
+// with the rest only after the last one of the group.
+function inSuperset(a, i, dir) {
+  const e = a.exercises[i], o = a.exercises[i + dir];
+  return !!(e && o && e.ss && e.ss === o.ss);
+}
+// Drops the link of an exercise that no longer sits next to its group
+function cleanSupersets(a) {
+  a.exercises.forEach((e, i) => {
+    if (e.ss && !inSuperset(a, i, -1) && !inSuperset(a, i, 1)) delete e.ss;
+  });
+}
+// Moves an exercise of the live workout, keeping the running timer on the right set
+function moveExercise(from, to) {
+  const a = state.active;
+  if (from === to) return;
+  const order = a.exercises.map((_, k) => k);
+  const [e] = a.exercises.splice(from, 1);
+  a.exercises.splice(to, 0, e);
+  order.splice(to, 0, order.splice(from, 1)[0]);
+  if (a.chrono) a.chrono.i = order.indexOf(a.chrono.i);
+  cleanSupersets(a);
 }
 
 function startSession(t) {
@@ -1616,8 +1656,11 @@ const actions = {
       }
       if (!s.t) { toast('Enter a duration'); return; }
     } else {
+      // A new drop set needs its own, lighter weight: never copied from a normal set
+      const wOk = !s.drop || (p && p.drop);
       if (s.r == null && p) s.r = p.r;
-      if (s.w == null && p && p.w != null) s.w = p.w;
+      if (s.w == null && p && p.w != null && wOk) s.w = p.w;
+      if (s.drop && s.w == null && !wOk && p && p.w) { toast('Enter the weight of the drop set'); return; }
       if (s.r == null) { toast('Enter the number of reps'); return; }
     }
     const now = Date.now();
@@ -1625,7 +1668,11 @@ const actions = {
     s.rest = prevDone ? Math.round((now - prevDone) / 1000) : null;
     s.doneAt = now;
     s.done = true;
-    if (e.rest > 0) startRest(e.rest);
+    // No rest before a drop set, nor between the exercises of a superset
+    const next = e.sets[j + 1];
+    const straightOn = (next && next.drop && !next.done) || inSuperset(a, i, 1);
+    if (straightOn) actions.restSkip();
+    else if (e.rest > 0) startRest(e.rest);
     if (livePRs(a).has(`${i}:${j}`)) toast(`🏆 New record: ${setLong(s, mode)}`);
     save();
     render();
@@ -1633,13 +1680,37 @@ const actions = {
   addSet(d) {
     const e = A().exercises[+d.i];
     const prev = e.sets[e.sets.length - 1];
-    e.sets.push({ ...(prev ? keepSet(prev) : { w: null, r: null, t: null }), done: false });
+    const s = { ...(prev ? keepSet(prev) : { w: null, r: null, t: null }), done: false };
+    delete s.drop;
+    e.sets.push(s);
+    save();
+    render();
+  },
+  // A drop set goes right after the last ticked set (at the end if none is ticked yet);
+  // the rest that set started is cancelled
+  addDrop(d) {
+    const a = A();
+    const e = a.exercises[+d.i];
+    if (!e.sets.length) return;
+    let at = e.sets.length;
+    for (let k = e.sets.length - 1; k >= 0; k--) if (e.sets[k].done) { at = k + 1; break; }
+    const prev = e.sets[at - 1];
+    e.sets.splice(at, 0, { w: null, r: null, t: null, drop: true, done: false });
+    if (a.chrono && a.chrono.i === +d.i && a.chrono.j >= at) a.chrono.j++;
+    if (prev.done && a.restEnd && prev.doneAt === lastDoneAt(a)) actions.restSkip();
     save();
     render();
   },
   setMenu(d) {
     const i = +d.i, j = +d.j;
-    openSheet(`Set ${j + 1}`, [
+    const s = A().exercises[i].sets[j];
+    const dropOpt = j > 0 ? [{ label: s.drop ? 'Make it a normal set' : 'Make it a drop set (no rest before)', fn: () => {
+      if (s.drop) delete s.drop; else s.drop = true;
+      save();
+      render();
+    } }] : [];
+    openSheet(s.drop ? `Drop set (set ${j + 1})` : `Set ${j + 1}`, [
+      ...dropOpt,
       { label: 'Delete this set', style: 'danger', fn: () => {
         const a = A();
         if (a.chrono && a.chrono.i === i) a.chrono = null;
@@ -1654,25 +1725,37 @@ const actions = {
     const i = +d.i;
     const a = A();
     const e = a.exercises[i];
-    const move = delta => () => {
-      const k = i + delta;
-      if (k < 0 || k >= a.exercises.length) return;
-      [a.exercises[i], a.exercises[k]] = [a.exercises[k], a.exercises[i]];
-      a.chrono = null;
-      save();
-      render();
-    };
+    const next = a.exercises[i + 1];
+    const linked = inSuperset(a, i, 1);
+    const ssOpt = !next ? [] : [{
+      label: linked ? 'Unlink from the next exercise' : `Superset with ${getEx(next.exId, next.name).name}`,
+      fn: () => {
+        if (linked) {
+          // Everything after this exercise in the group becomes a group of its own
+          const fresh = uid();
+          for (let k = i + 1; k < a.exercises.length && a.exercises[k].ss === e.ss; k++) a.exercises[k].ss = fresh;
+        } else {
+          const id = e.ss || uid();
+          const old = next.ss;
+          for (let k = i + 1; k < a.exercises.length && (k === i + 1 || (old && a.exercises[k].ss === old)); k++) a.exercises[k].ss = id;
+          e.ss = id;
+        }
+        cleanSupersets(a);
+        save();
+        render();
+      },
+    }];
     openSheet(getEx(e.exId, e.name).name, [
       { label: 'View details', fn: () => openModal({ type: 'exercise', id: e.exId }) },
-      ...(i > 0 ? [{ label: 'Move up', fn: move(-1) }] : []),
-      ...(i < a.exercises.length - 1 ? [{ label: 'Move down', fn: move(1) }] : []),
+      ...ssOpt,
       { label: 'Remove from workout', style: 'danger', fn: () => {
         a.exercises.splice(i, 1);
         a.chrono = null;
+        cleanSupersets(a);
         save();
         render();
       } },
-    ]);
+    ], a.exercises.length > 1 ? 'To reorder, hold ⠿ and drag.' : '');
   },
   setRest(d) {
     const e = A().exercises[+d.i];
@@ -2232,6 +2315,82 @@ document.getElementById('importFile').addEventListener('change', async ev => {
     toast('This file is not a valid backup');
   }
 });
+
+/* ---------- Drag to reorder the exercises of the live workout ---------- */
+
+// Holding ⠿ folds every card down to its title, then the card follows the finger.
+// Positions are kept in page coordinates so the page can scroll during the drag.
+let drag = null;
+
+document.addEventListener('pointerdown', ev => {
+  const handle = ev.target.closest('.drag-handle');
+  if (!handle || drag || !state.active) return;
+  ev.preventDefault();
+  const section = handle.closest('section');
+  const from = +handle.dataset.i;
+  section.classList.add('reordering');
+  const cards = [...section.querySelectorAll('.ex-card')];
+  const card = cards[from];
+  // Bring the folded card under the finger
+  const r0 = card.getBoundingClientRect();
+  window.scrollBy(0, r0.top + r0.height / 2 - ev.clientY);
+  const tops = cards.map(c => c.getBoundingClientRect().top + window.scrollY);
+  const h = card.offsetHeight;
+  const step = cards.length > 1 ? tops[1] - tops[0] : h;
+  drag = { section, cards, card, from, to: from, tops, h, step, y: ev.clientY, id: ev.pointerId, raf: 0 };
+  card.classList.add('dragging');
+  try { handle.setPointerCapture(ev.pointerId); } catch (e) { /* not supported */ }
+  if (navigator.vibrate) navigator.vibrate(15);
+  dragUpdate();
+  drag.raf = requestAnimationFrame(dragScroll);
+});
+
+function dragUpdate() {
+  const d = drag;
+  const y = d.y + window.scrollY; // finger, page coordinates
+  d.card.style.transform = `translateY(${y - (d.tops[d.from] + d.h / 2)}px)`;
+  // New place: how many other cards have their middle above the finger
+  let to = 0;
+  d.tops.forEach((t, k) => { if (k !== d.from && t + d.h / 2 < y) to++; });
+  d.to = to;
+  d.cards.forEach((c, k) => {
+    if (k === d.from) return;
+    const shift = k > d.from && k <= to ? -d.step : k < d.from && k >= to ? d.step : 0;
+    c.style.transform = shift ? `translateY(${shift}px)` : '';
+  });
+}
+
+// Scrolls the page while the finger is near the top or bottom edge
+function dragScroll() {
+  if (!drag) return;
+  const edge = 70, vh = window.innerHeight;
+  const v = drag.y < edge ? -(edge - drag.y) / 4 : drag.y > vh - edge - 64 ? (drag.y - (vh - edge - 64)) / 4 : 0;
+  if (v) { window.scrollBy(0, v); dragUpdate(); }
+  drag.raf = requestAnimationFrame(dragScroll);
+}
+
+document.addEventListener('pointermove', ev => {
+  if (!drag || ev.pointerId !== drag.id) return;
+  ev.preventDefault();
+  drag.y = ev.clientY;
+  dragUpdate();
+}, { passive: false });
+
+function dragEnd(ev) {
+  if (!drag || ev.pointerId !== drag.id) return;
+  const { from, to, card, section, raf } = drag;
+  cancelAnimationFrame(raf);
+  drag = null;
+  section.classList.remove('reordering');
+  moveExercise(from, to);
+  save();
+  render();
+  // Keep the moved exercise in view once the cards unfold
+  const moved = document.querySelectorAll('.ex-card')[to];
+  if (moved && from !== to) moved.scrollIntoView({ block: 'center' });
+}
+document.addEventListener('pointerup', dragEnd);
+document.addEventListener('pointercancel', dragEnd);
 
 /* ---------- Clock: elapsed time, timer, rest, animated images ---------- */
 

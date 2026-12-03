@@ -45,6 +45,8 @@ function frSet(s, mode) {
   }
   return s.w ? `${fmtW(s.w)} kg × ${s.r ?? 0}` : `${s.r ?? 0} reps (poids du corps)`;
 }
+// A set as written in the file: drop sets and records marked
+const frSetFull = (s, mode) => (s.drop ? '↘ ' : '') + frSet(s, mode) + (s.pr ? ' 🏆' : '');
 
 function aiSessions(period) {
   const all = state.sessions;
@@ -80,7 +82,7 @@ function aiExport(sessions, periodLabel) {
   L.push('# Historique d\'entraînement (Gym Tracker)', '');
   L.push(`Période : ${periodLabel}, du ${frDate(first.start)} au ${frDate(last.start)}`);
   L.push(`Exporté le : ${frDate(Date.now())}`);
-  L.push('Unités : charges en kg, durées en minutes:secondes. « 60 kg × 8 » = 8 répétitions à 60 kg. « 20 kg × 1:00 » = une minute avec 20 kg. Cardio : vitesse en km/h, inclinaison en %. 🏆 = record personnel battu ce jour-là.');
+  L.push('Unités : charges en kg, durées en minutes:secondes. « 60 kg × 8 » = 8 répétitions à 60 kg. « 20 kg × 1:00 » = une minute avec 20 kg. Cardio : vitesse en km/h, inclinaison en %. ↘ = dropset (série allégée enchaînée sans repos). 🏆 = record personnel battu ce jour-là.');
   L.push('Note : sur les exercices « assisté(e) », le poids est l\'aide de la machine (moins = plus difficile).', '');
 
   L.push('## Résumé');
@@ -109,7 +111,7 @@ function aiExport(sessions, periodLabel) {
     }
     for (const { s, e } of rows) {
       const best = bestOf(e.sets, mode);
-      L.push(`- ${frDate(s.start)} : ${e.sets.map(x => frSet(x, mode) + (x.pr ? ' 🏆' : '')).join(', ')}` +
+      L.push(`- ${frDate(s.start)} : ${e.sets.map(x => frSetFull(x, mode)).join(', ')}` +
         (e.sets.length > 1 ? ` (meilleure série : ${frSet(best, mode)})` : ''));
     }
     L.push('');
@@ -120,7 +122,7 @@ function aiExport(sessions, periodLabel) {
     L.push(`### ${frDate(s.start)} : ${s.name} (${Math.round((s.end - s.start) / 60000)} min)`);
     for (const e of s.exercises) {
       const mode = exMode(e.exId);
-      L.push(`- ${getEx(e.exId, e.name).name} : ${e.sets.map(x => frSet(x, mode) + (x.pr ? ' 🏆' : '')).join(', ')}`);
+      L.push(`- ${getEx(e.exId, e.name).name} : ${e.sets.map(x => frSetFull(x, mode)).join(', ')}`);
     }
     L.push('');
   }
